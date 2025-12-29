@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>LINE Othello</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --line-green: #06C755;
+            --board-green: #2e7d32;
+            --cell-border: #1b5e20;
+        }
+        body {
+            background-color: #f4f7f6;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            touch-action: manipulation;
+            overflow: hidden;
+        }
+        .board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            background-color: var(--board-green);
+            border: 4px solid #1b5e20;
+            border-radius: 8px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            width: 90vw;
+            height: 90vw;
+            max-width: 500px;
+            max-height: 500px;
+            margin: 0 auto;
+        }
+        .cell {
+            border: 1px solid var(--cell-border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            cursor: pointer;
+        }
+        .stone {
+            width: 85%;
+            height: 85%;
+            border-radius: 50%;
+            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), background-color 0.3s;
+            transform: scale(0);
+        }
+        .stone.black {
+            background: radial-gradient(circle at 30% 30%, #444, #000);
+            transform: scale(1);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.4);
+        }
+        .stone.white {
+            background: radial-gradient(circle at 30% 30%, #fff, #ccc);
+            transform: scale(1);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        .hint {
+            width: 25%;
+            height: 25%;
+            background-color: rgba(255, 255, 255, 0.2);
+            border-radius: 50%;
+        }
+        .status-bar {
+            background-color: white;
+            border-radius: 15px;
+            padding: 15px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            width: 90vw;
+            max-width: 500px;
+        }
+        .current-player-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 8px;
+        }
+        .turn-black .current-player-indicator { background-color: black; }
+        .turn-white .current-player-indicator { background-color: #ddd; border: 1px solid #999; }
+        
+        /* 勝利アニメーション */
+        @keyframes celebrate {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        .winner-card {
+            animation: celebrate 1s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4">
+
+    <!-- ヘッダー / ステータス -->
+    <div class="status-bar flex justify-between items-center">
+        <div id="turn-info" class="flex items-center font-bold text-gray-700">
+            <span class="current-player-indicator"></span>
+            <span id="player-text">黒の番です</span>
+        </div>
+        <div class="flex gap-4">
+            <div class="text-center">
+                <div class="text-xs text-gray-400 font-bold uppercase">Black</div>
+                <div id="score-black" class="text-xl font-black">2</div>
+            </div>
+            <div class="text-center">
+                <div class="text-xs text-gray-400 font-bold uppercase">White</div>
+                <div id="score-white" class="text-xl font-black">2</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ボード本体 -->
+    <div id="board" class="board turn-black"></div>
+
+    <!-- 操作ボタン -->
+    <div class="mt-8 flex gap-4 w-full max-w-[500px]">
+        <button onclick="resetGame()" class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-3 px-6 rounded-2xl transition shadow-sm">
+            リセット
+        </button>
+        <button id="pass-btn" onclick="handlePass()" class="hidden flex-1 bg-orange-400 hover:bg-orange-500 text-white font-bold py-3 px-6 rounded-2xl transition shadow-sm">
+            パス
+        </button>
+    </div>
+
+    <!-- モーダル（ゲーム終了時） -->
+    <div id="result-modal" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-6">
+        <div class="bg-white rounded-3xl p-8 w-full max-w-sm text-center shadow-2xl">
+            <h2 class="text-3xl font-black mb-2 text-gray-800">GAME OVER</h2>
+            <div id="winner-text" class="text-xl font-bold text-line-green mb-6"></div>
+            <div class="flex justify-center gap-8 mb-8">
+                <div>
+                    <div class="text-sm text-gray-400">黒</div>
+                    <div id="final-black" class="text-3xl font-bold">0</div>
+                </div>
+                <div class="text-3xl font-light text-gray-300 self-end">:</div>
+                <div>
+                    <div class="text-sm text-gray-400">白</div>
+                    <div id="final-white" class="text-3xl font-bold">0</div>
+                </div>
+            </div>
+            <button onclick="resetGame()" class="w-full bg-[#06C755] hover:bg-[#05b34c] text-white font-bold py-4 rounded-2xl transition text-lg">
+                もう一度遊ぶ
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const boardElement = document.getElementById('board');
+        const scoreBlackElement = document.getElementById('score-black');
+        const scoreWhiteElement = document.getElementById('score-white');
+        const playerTextElement = document.getElementById('player-text');
+        const passBtn = document.getElementById('pass-btn');
+        const resultModal = document.getElementById('result-modal');
+        const winnerText = document.getElementById('winner-text');
+        
+        let board = [];
+        let currentPlayer = 1; // 1: Black, 2: White
+        const BOARD_SIZE = 8;
+
+        // 初期化
+        function initBoard() {
+            board = Array(BOARD_SIZE).fill().map(() => Array(BOARD_SIZE).fill(0));
+            // 初期配置
+            board[3][3] = 2;
+            board[3][4] = 1;
+            board[4][3] = 1;
+            board[4][4] = 2;
+            currentPlayer = 1;
+            render();
+        }
+
+        // 描画
+        function render() {
+            boardElement.innerHTML = '';
+            const validMoves = getValidMoves(currentPlayer);
+            
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.onclick = () => handleMove(r, c);
+
+                    if (board[r][c] !== 0) {
+                        const stone = document.createElement('div');
+                        stone.className = `stone ${board[r][c] === 1 ? 'black' : 'white'}`;
+                        cell.appendChild(stone);
+                    } else if (validMoves.some(m => m.r === r && m.c === c)) {
+                        const hint = document.createElement('div');
+                        hint.className = 'hint';
+                        cell.appendChild(hint);
+                    }
+                    boardElement.appendChild(cell);
+                }
+            }
+
+            // ステータス更新
+            const counts = getCounts();
+            scoreBlackElement.innerText = counts.black;
+            scoreWhiteElement.innerText = counts.white;
+            playerTextElement.innerText = currentPlayer === 1 ? "黒の番です" : "白の番です";
+            document.body.className = `flex flex-col items-center justify-center min-h-screen p-4 ${currentPlayer === 1 ? 'turn-black' : 'turn-white'}`;
+
+            // パスボタン表示
+            if (validMoves.length === 0 && !isGameOver()) {
+                passBtn.classList.remove('hidden');
+            } else {
+                passBtn.classList.add('hidden');
+            }
+
+            if (isGameOver()) {
+                showResult(counts);
+            }
+        }
+
+        // 移動処理
+        function handleMove(r, c) {
+            const flips = getFlips(r, c, currentPlayer);
+            if (flips.length === 0) return;
+
+            board[r][c] = currentPlayer;
+            flips.forEach(f => {
+                board[f.r][f.c] = currentPlayer;
+            });
+
+            currentPlayer = currentPlayer === 1 ? 2 : 1;
+            render();
+        }
+
+        function handlePass() {
+            currentPlayer = currentPlayer === 1 ? 2 : 1;
+            render();
+        }
+
+        // 有効な移動先の取得
+        function getValidMoves(player) {
+            const moves = [];
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (board[r][c] === 0 && getFlips(r, c, player).length > 0) {
+                        moves.push({r, c});
+                    }
+                }
+            }
+            return moves;
+        }
+
+        // ひっくり返せる石の取得
+        function getFlips(r, c, player) {
+            if (board[r][c] !== 0) return [];
+            const opponent = player === 1 ? 2 : 1;
+            const directions = [
+                [-1,-1], [-1,0], [-1,1],
+                [0,-1],          [0,1],
+                [1,-1],  [1,0],  [1,1]
+            ];
+            let allFlips = [];
+
+            directions.forEach(([dr, dc]) => {
+                let currentFlips = [];
+                let currR = r + dr;
+                let currC = c + dc;
+
+                while (currR >= 0 && currR < BOARD_SIZE && currC >= 0 && currC < BOARD_SIZE) {
+                    if (board[currR][currC] === opponent) {
+                        currentFlips.push({r: currR, c: currC});
+                    } else if (board[currR][currC] === player) {
+                        if (currentFlips.length > 0) {
+                            allFlips = allFlips.concat(currentFlips);
+                        }
+                        break;
+                    } else {
+                        break;
+                    }
+                    currR += dr;
+                    currC += dc;
+                }
+            });
+            return allFlips;
+        }
+
+        function getCounts() {
+            let black = 0, white = 0;
+            board.forEach(row => row.forEach(cell => {
+                if (cell === 1) black++;
+                if (cell === 2) white++;
+            }));
+            return {black, white};
+        }
+
+        function isGameOver() {
+            return getValidMoves(1).length === 0 && getValidMoves(2).length === 0;
+        }
+
+        function showResult(counts) {
+            document.getElementById('final-black').innerText = counts.black;
+            document.getElementById('final-white').innerText = counts.white;
+            
+            if (counts.black > counts.white) {
+                winnerText.innerText = "黒の勝ち！";
+            } else if (counts.white > counts.black) {
+                winnerText.innerText = "白の勝ち！";
+            } else {
+                winnerText.innerText = "引き分け！";
+            }
+            
+            resultModal.classList.remove('hidden');
+        }
+
+        function resetGame() {
+            resultModal.classList.add('hidden');
+            initBoard();
+        }
+
+        // 開始
+        window.onload = initBoard;
+    </script>
+</body>
+</html>
